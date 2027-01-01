@@ -31,14 +31,12 @@ object BudgetCalculator {
         val totalSpent = debitsInCycle.sumOf { it.amount }
         val totalCredits = creditsInCycle.sumOf { it.amount }
         val spentToday = debitsInCycle.filter { it.smsTimestamp >= todayStartMs }.sumOf { it.amount }
-        val spentBeforeToday = totalSpent - spentToday
 
         val remainingBudget = config.monthlyBudget - totalSpent
         val daysRemaining = (ChronoUnit.DAYS.between(today, cycleEnd).toInt() + 1).coerceAtLeast(1)
 
-        // Allowance per day based on budget left at start of today
-        val budgetAtStartOfToday = config.monthlyBudget - spentBeforeToday
-        val dailyAllowance = (budgetAtStartOfToday / daysRemaining).coerceAtLeast(0.0)
+        // Live daily allowance based on remaining money in the budget
+        val dailyAllowance = (remainingBudget / daysRemaining).coerceAtLeast(0.0)
         val todayRemaining = dailyAllowance - spentToday
 
         return BudgetSummary(

@@ -1284,7 +1284,7 @@ private fun SettingsMainList(
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        "Made by Naved • Version 0.7.0",
+                        "Made by Naved • Version 0.8.0",
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Medium
                     )

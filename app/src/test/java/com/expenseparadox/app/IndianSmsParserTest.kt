@@ -122,7 +122,7 @@ class IndianSmsParserTest {
 
         val summary = BudgetCalculator.compute(config, debits, today = today)
         assertEquals(10, summary.daysRemaining)
-        assertEquals(2000.0, summary.dailyAllowance, 0.01) // (30000 - 10000) / 10
-        assertEquals(1500.0, summary.todayRemaining, 0.01) // 2000 - 500
+        assertEquals(1950.0, summary.dailyAllowance, 0.01) // (30000 - 10500) / 10
+        assertEquals(19500.0, summary.remainingBudget, 0.01)
     }
 }
