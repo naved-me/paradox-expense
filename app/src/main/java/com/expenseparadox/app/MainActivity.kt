@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -20,6 +21,8 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -93,9 +96,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
@@ -122,24 +130,26 @@ import java.util.Locale
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
-private fun buildColorScheme(useDark: Boolean, accent: AppAccent): ColorScheme {
-    val primary = Color(accent.primaryHex)
+private fun buildColorScheme(useDark: Boolean, accent: AppAccent, customHex: Long): ColorScheme {
+    val primary = if (accent == AppAccent.CUSTOM) Color(customHex) else Color(accent.primaryHex)
     return if (useDark) {
         val darkPrimary = when (accent) {
-            AppAccent.EMERALD -> Color(0xFF2DD4BF)
             AppAccent.OCEAN -> Color(0xFF60A5FA)
+            AppAccent.EMERALD -> Color(0xFF2DD4BF)
             AppAccent.AMBER -> Color(0xFFFBBF24)
             AppAccent.VIOLET -> Color(0xFFA78BFA)
+            AppAccent.CUSTOM -> lerp(primary, Color.White, 0.25f)
         }
         val darkContainer = when (accent) {
-            AppAccent.EMERALD -> Color(0xFF115E59)
             AppAccent.OCEAN -> Color(0xFF1E3A8A)
+            AppAccent.EMERALD -> Color(0xFF115E59)
             AppAccent.AMBER -> Color(0xFF78350F)
             AppAccent.VIOLET -> Color(0xFF4C1D95)
+            AppAccent.CUSTOM -> lerp(primary, Color.Black, 0.65f)
         }
         darkColorScheme(
             primary = darkPrimary,
-            onPrimary = Color(0xFF041C1A),
+            onPrimary = if (darkPrimary.luminance() > 0.5f) Color(0xFF041C1A) else Color.White,
             primaryContainer = darkContainer,
             onPrimaryContainer = Color(0xFFE2F8F5),
             secondary = Color(0xFFFBBF24),
@@ -149,14 +159,15 @@ private fun buildColorScheme(useDark: Boolean, accent: AppAccent): ColorScheme {
         )
     } else {
         val lightContainer = when (accent) {
-            AppAccent.EMERALD -> Color(0xFFCCFBF1)
             AppAccent.OCEAN -> Color(0xFFDBEAFE)
+            AppAccent.EMERALD -> Color(0xFFCCFBF1)
             AppAccent.AMBER -> Color(0xFFFEF3C7)
             AppAccent.VIOLET -> Color(0xFFEDE9FE)
+            AppAccent.CUSTOM -> lerp(primary, Color.White, 0.82f)
         }
         lightColorScheme(
             primary = primary,
-            onPrimary = Color.White,
+            onPrimary = if (primary.luminance() > 0.5f) Color(0xFF0F172A) else Color.White,
             primaryContainer = lightContainer,
             onPrimaryContainer = Color(0xFF0F172A),
             secondary = Color(0xFFD97706),
@@ -189,7 +200,7 @@ class MainActivity : ComponentActivity() {
                 ThemeMode.DARK -> true
             }
             MaterialTheme(
-                colorScheme = buildColorScheme(useDark, state.appAccent)
+                colorScheme = buildColorScheme(useDark, state.appAccent, state.customAccentHex)
             ) {
                 ExpenseTrackerScreen(initialTarget = launchTarget, vm = vm)
             }
@@ -236,6 +247,10 @@ fun ExpenseTrackerScreen(
     var hasNotifAccess by remember { mutableStateOf(checkNotifAccess()) }
     var showRestrictedHelp by remember { mutableStateOf(false) }
     var setupDismissed by remember { mutableStateOf(false) }
+
+    BackHandler(enabled = selectedTab == 3 && settingsSubMenu != null) {
+        settingsSubMenu = null
+    }
 
     @Suppress("DEPRECATION")
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -457,6 +472,7 @@ fun ExpenseTrackerScreen(
                         },
                         onSelectTheme = { vm.setThemeMode(it) },
                         onSelectAccent = { vm.setAppAccent(it) },
+                        onSelectCustomHex = { vm.setCustomAccentHex(it) },
                         onChangeWidgetOpacity = { vm.setWidgetOpacity(it) },
                         onAddCategory = { vm.addCategory(it) },
                         onDeleteCategory = { vm.deleteCategory(it) },
@@ -1085,6 +1101,7 @@ private fun SettingsTab(
     onOpenGitHub: () -> Unit,
     onSelectTheme: (ThemeMode) -> Unit,
     onSelectAccent: (AppAccent) -> Unit,
+    onSelectCustomHex: (Long) -> Unit,
     onChangeWidgetOpacity: (Int) -> Unit,
     onAddCategory: (String) -> Unit,
     onDeleteCategory: (Long) -> Unit,
@@ -1134,8 +1151,10 @@ private fun SettingsTab(
                     SettingsSubMenu.THEME -> ThemeSubMenu(
                         themeMode = state.themeMode,
                         appAccent = state.appAccent,
+                        customAccentHex = state.customAccentHex,
                         onSelectTheme = onSelectTheme,
-                        onSelectAccent = onSelectAccent
+                        onSelectAccent = onSelectAccent,
+                        onSelectCustomHex = onSelectCustomHex
                     )
                     SettingsSubMenu.OPACITY -> WidgetOpacitySubMenu(
                         opacity = state.widgetOpacity,
@@ -1151,7 +1170,7 @@ private fun SettingsTab(
                         state = state,
                         onDeleteRule = onDeleteRule
                     )
-                    SettingsSubMenu.GUIDE -> AppGuideSubMenu()
+                    SettingsSubMenu.GUIDE -> AppGuideSubMenu(onOpenGitHub = onOpenGitHub)
                 }
             }
         }
@@ -1265,7 +1284,7 @@ private fun SettingsMainList(
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        "Made by Naved • Version 0.6.0",
+                        "Made by Naved • Version 0.7.0",
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Medium
                     )
@@ -1316,48 +1335,192 @@ private fun SettingsMenuRow(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ThemeSubMenu(
     themeMode: ThemeMode,
     appAccent: AppAccent,
+    customAccentHex: Long,
     onSelectTheme: (ThemeMode) -> Unit,
-    onSelectAccent: (AppAccent) -> Unit
+    onSelectAccent: (AppAccent) -> Unit,
+    onSelectCustomHex: (Long) -> Unit
 ) {
-    Card(
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Brightness Mode", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ThemeMode.entries.forEach { mode ->
-                    FilterChip(
-                        selected = themeMode == mode,
-                        onClick = { onSelectTheme(mode) },
-                        label = { Text(mode.label) }
-                    )
-                }
-            }
-            Text("Accent Color", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                AppAccent.entries.forEach { accent ->
-                    FilterChip(
-                        selected = appAccent == accent,
-                        onClick = { onSelectAccent(accent) },
-                        leadingIcon = {
-                            Box(
-                                modifier = Modifier
-                                    .size(12.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(accent.primaryHex))
+    val initialHsv = remember(customAccentHex) {
+        val hsv = FloatArray(3)
+        android.graphics.Color.colorToHSV(Color(customAccentHex).toArgb(), hsv)
+        hsv
+    }
+    var hue by remember { mutableStateOf(initialHsv[0]) }
+    var sat by remember { mutableStateOf(initialHsv[1].coerceAtLeast(0.4f)) }
+    var value by remember { mutableStateOf(initialHsv[2].coerceAtLeast(0.5f)) }
+
+    val pickedColor = remember(hue, sat, value) {
+        Color(android.graphics.Color.HSVToColor(floatArrayOf(hue, sat, value)))
+    }
+
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item {
+            Card(
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("Brightness Mode", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        ThemeMode.entries.forEach { mode ->
+                            FilterChip(
+                                selected = themeMode == mode,
+                                onClick = { onSelectTheme(mode) },
+                                label = { Text(mode.label) }
                             )
-                        },
-                        label = { Text(accent.label) }
-                    )
+                        }
+                    }
+
+                    Text("Accent Color", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        AppAccent.entries.forEach { accent ->
+                            val dotColor = if (accent == AppAccent.CUSTOM) Color(customAccentHex) else Color(accent.primaryHex)
+                            FilterChip(
+                                selected = appAccent == accent,
+                                onClick = { onSelectAccent(accent) },
+                                leadingIcon = {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(12.dp)
+                                            .clip(CircleShape)
+                                            .background(dotColor)
+                                    )
+                                },
+                                label = { Text(accent.label) }
+                            )
+                        }
+                    }
                 }
             }
         }
+
+        item {
+            Card(
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Custom Color Picker", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Box(
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(pickedColor)
+                        )
+                    }
+
+                    // 2D Saturation / Brightness square
+                    val pureHueColor = remember(hue) {
+                        Color(android.graphics.Color.HSVToColor(floatArrayOf(hue, 1f, 1f)))
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(170.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .pointerInput(Unit) {
+                                detectTapGestures { pos ->
+                                    sat = (pos.x / size.width).coerceIn(0f, 1f)
+                                    value = 1f - (pos.y / size.height).coerceIn(0f, 1f)
+                                }
+                            }
+                            .pointerInput(Unit) {
+                                detectDragGestures { change, _ ->
+                                    change.consume()
+                                    sat = (change.position.x / size.width).coerceIn(0f, 1f)
+                                    value = 1f - (change.position.y / size.height).coerceIn(0f, 1f)
+                                }
+                            }
+                    ) {
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            drawRect(
+                                brush = Brush.horizontalGradient(
+                                    colors = listOf(Color.White, pureHueColor)
+                                )
+                            )
+                            drawRect(
+                                brush = Brush.verticalGradient(
+                                    colors = listOf(Color.Transparent, Color.Black)
+                                )
+                            )
+                            val cx = sat * size.width
+                            val cy = (1f - value) * size.height
+                            drawCircle(
+                                color = Color.White,
+                                radius = 9.dp.toPx(),
+                                center = Offset(cx, cy),
+                                style = Stroke(width = 2.5.dp.toPx())
+                            )
+                        }
+                    }
+
+                    // Hue Rainbow Bar
+                    val rainbow = remember {
+                        listOf(
+                            Color.Red, Color.Yellow, Color.Green,
+                            Color.Cyan, Color.Blue, Color.Magenta, Color.Red
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(26.dp)
+                            .clip(RoundedCornerShape(50))
+                            .pointerInput(Unit) {
+                                detectTapGestures { pos ->
+                                    hue = ((pos.x / size.width).coerceIn(0f, 1f)) * 360f
+                                }
+                            }
+                            .pointerInput(Unit) {
+                                detectDragGestures { change, _ ->
+                                    change.consume()
+                                    hue = ((change.position.x / size.width).coerceIn(0f, 1f)) * 360f
+                                }
+                            }
+                    ) {
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            drawRect(brush = Brush.horizontalGradient(colors = rainbow))
+                            val hx = (hue / 360f) * size.width
+                            drawCircle(
+                                color = Color.White,
+                                radius = 10.dp.toPx(),
+                                center = Offset(hx, size.height / 2f),
+                                style = Stroke(width = 2.5.dp.toPx())
+                            )
+                        }
+                    }
+
+                    Button(
+                        onClick = {
+                            val argbLong = pickedColor.toArgb().toLong() and 0xFFFFFFFFL
+                            onSelectCustomHex(argbLong)
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Apply Custom Color")
+                    }
+                }
+            }
+        }
+        item { Spacer(Modifier.height(76.dp)) }
     }
 }
 
@@ -1566,13 +1729,14 @@ private fun LearnedRulesSubMenu(
 }
 
 @Composable
-private fun AppGuideSubMenu() {
+private fun AppGuideSubMenu(onOpenGitHub: () -> Unit) {
     val guides = listOf(
         "1. Automatic SMS Tracking" to "Paradox reads incoming bank & UPI SMS to log debits automatically, while filtering out OTPs, failed alerts, and promo messages.",
         "2. GPay / UPI Credits" to "Enable 'GPay / UPI Notification Reader' in Settings so incoming payments (like 'Rahul paid you ₹500') are logged under Money Added without affecting your budget.",
         "3. Unknown Queue & Learning" to "Unrecognised merchants land in the Unknown tab. Tap any item to edit its name/amount or assign a group—Paradox remembers it for future SMS.",
         "4. Daily Allowance & Budget" to "Tap the Budget box on Overview to set your monthly budget and cycle start day. Daily Allowance = Remaining Budget ÷ Days Left in Cycle.",
-        "5. Resizable Home Widget" to "Long-press your home screen → Widgets → Paradox. Resize it between 2×2, 2×3, 2×4, or larger, and adjust transparency in Settings → Widget Opacity."
+        "5. Resizable Home Widget" to "Long-press your home screen → Widgets → Paradox. Resize it between 2×2, 2×3, 2×4, or larger, and adjust transparency in Settings → Widget Opacity.",
+        "6. Doubts & Discussion" to "For further doubts, bug reports, or feature discussions, visit our GitHub repository: github.com/naved-me/paradox-expense"
     )
     LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         items(guides) { (title, body) ->
@@ -1584,6 +1748,11 @@ private fun AppGuideSubMenu() {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                     Text(body, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (title.startsWith("6.")) {
+                        TextButton(onClick = onOpenGitHub) {
+                            Text("Visit GitHub Repository")
+                        }
+                    }
                 }
             }
         }

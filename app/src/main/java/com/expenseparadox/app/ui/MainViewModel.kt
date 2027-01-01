@@ -32,7 +32,8 @@ data class AppUiState(
     val cycleOffset: Int = 0,
     val statusMessage: String? = null,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
-    val appAccent: AppAccent = AppAccent.EMERALD,
+    val appAccent: AppAccent = AppAccent.OCEAN,
+    val customAccentHex: Long = 0xFFE11D48,
     val widgetOpacity: Int = 95
 )
 
@@ -41,6 +42,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val statusMsg = MutableStateFlow<String?>(null)
     private val themeModeFlow = MutableStateFlow(ThemePrefs.load(application))
     private val appAccentFlow = MutableStateFlow(ThemePrefs.loadAccent(application))
+    private val customAccentHexFlow = MutableStateFlow(ThemePrefs.loadCustomAccentHex(application))
     private val widgetOpacityFlow = MutableStateFlow(ThemePrefs.loadWidgetOpacity(application))
     private val cycleOffsetFlow = MutableStateFlow(0)
 
@@ -58,6 +60,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         statusMsg,
         themeModeFlow,
         appAccentFlow,
+        customAccentHexFlow,
         widgetOpacityFlow,
         cycleOffsetFlow
     ) { args ->
@@ -71,8 +74,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val status = args[4] as String?
         val themeMode = args[5] as ThemeMode
         val appAccent = args[6] as AppAccent
-        val widgetOpacity = args[7] as Int
-        val cycleOffset = args[8] as Int
+        val customAccentHex = args[7] as Long
+        val widgetOpacity = args[8] as Int
+        val cycleOffset = args[9] as Int
         val config = configOpt ?: BudgetConfigEntity()
         val miscId = categories.firstOrNull { it.isMisc }?.id ?: 1L
         val miscTxs = txs.filter { it.categoryId == miscId }
@@ -104,6 +108,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             statusMessage = status,
             themeMode = themeMode,
             appAccent = appAccent,
+            customAccentHex = customAccentHex,
             widgetOpacity = widgetOpacity
         )
     }.stateIn(
@@ -209,6 +214,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setAppAccent(accent: AppAccent) {
         ThemePrefs.saveAccent(getApplication(), accent)
         appAccentFlow.value = accent
+    }
+
+    fun setCustomAccentHex(hex: Long) {
+        ThemePrefs.saveCustomAccentHex(getApplication(), hex)
+        ThemePrefs.saveAccent(getApplication(), AppAccent.CUSTOM)
+        customAccentHexFlow.value = hex
+        appAccentFlow.value = AppAccent.CUSTOM
     }
 
     fun setWidgetOpacity(opacity: Int) {
